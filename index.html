@@ -47,6 +47,18 @@ nav button:active,nav button.on{background:#23262c;color:var(--acc)}
 nav button:disabled{opacity:.35}
 button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 input[type=file]{display:none}
+#sheet{position:absolute;inset:0;display:none;flex-direction:column;background:var(--bg);overflow:auto}
+#sheet.on{display:flex}
+#sheet .hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+#sheet h3{margin:0;font-size:18px}
+#sheet .x{font:inherit;font-size:26px;line-height:1;background:none;border:0;color:var(--ink);min-width:44px;min-height:44px;cursor:pointer}
+#flat{width:100%;height:42vh;min-height:220px;display:block;background:#111316}
+#flat text{font:13px system-ui,sans-serif;fill:#ffd9c2}
+.kv{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 16px;padding:16px;font-size:16px}
+.kv dt{color:var(--dim)}.kv dd{margin:0;font-weight:600;text-align:right;white-space:nowrap}
+.kv dd.big2{font-size:20px;color:var(--acc)}
+.kv select{font:inherit;font-size:16px;background:#23262c;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:40px;max-width:52vw}
+.note{color:var(--dim);font-size:13px;padding:0 16px 16px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -63,6 +75,11 @@ input[type=file]{display:none}
     <div class="fmt"><span class="ok">.step</span><span class="ok">.stp</span><span class="ok">.igs</span><span class="ok">.iges</span><span class="ok">.brep</span><span>.x_t (chưa hỗ trợ)</span></div>
   </div></div>
   <div id="busy"><div><div id="busyt">Đang tải bộ đọc CAD…</div><div class="bar"><i id="prog"></i></div></div></div>
+  <div id="sheet"><div class="hd"><h3>Trải phôi (ước tính)</h3><button class="x" id="sheetx" aria-label="Đóng">×</button></div>
+    <svg id="flat"></svg>
+    <dl class="kv" id="kv"></dl>
+    <p class="note" id="snote"></p>
+  </div>
   <div id="msg"><button id="msgx" aria-label="Đóng">×</button><span id="msgt"></span></div>
 </main>
 <nav>
@@ -73,9 +90,11 @@ input[type=file]{display:none}
   <button id="top" disabled><svg viewBox="0 0 24 24"><path d="M3 9l9-5 9 5-9 5z"/></svg>Trên</button>
   <button id="side" disabled><svg viewBox="0 0 24 24"><path d="M6 4l12 4v12L6 16z"/></svg>Bên</button>
   <button id="edges" class="on" disabled><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 4l16 16"/></svg>Viền</button>
+  <button id="unfold" disabled><svg viewBox="0 0 24 24"><path d="M3 17l6-6v-6M9 11h12"/><path d="M3 21h18" stroke-dasharray="2 2"/></svg>Trải phôi</button>
 </nav>
 <input type="file" id="file">
 
+<script src="sheet.js"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
@@ -95,6 +114,7 @@ camera.add(sun); sun.position.set(0.5, 1, 0.8); scene.add(camera);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.12;
 controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+let lastMeshes = null;
 let model = null, edgeGroup = null, radius = 1, center = new THREE.Vector3();
 let dirty = true;
 controls.addEventListener('change', () => { dirty = true; });
@@ -247,7 +267,8 @@ function show(meshes, name, ms) {
   $('name').textContent = name;
   const f = (v) => v >= 100 ? v.toFixed(0) : v.toFixed(1);
   $('info').textContent = 'Kích thước ' + f(size.x) + ' × ' + f(size.y) + ' × ' + f(size.z) + ' mm · ' + meshes.length + ' chi tiết';
-  for (const id of ['fit', 'iso', 'front', 'top', 'side', 'edges']) $(id).disabled = false;
+  lastMeshes = meshes; $('sheet').classList.remove('on');
+  for (const id of ['fit', 'iso', 'front', 'top', 'side', 'edges', 'unfold']) $(id).disabled = false;
   if (!meshes.length) say('File mở được nhưng không có khối 3D nào để hiển thị.');
   dirty = true;
 }
@@ -265,6 +286,56 @@ $('front').onclick = () => view([0, 0, 1]);
 $('top').onclick = () => view([0, 1, 0.0001]);
 $('side').onclick = () => view([1, 0, 0]);
 $('edges').onclick = () => { const on = $('edges').classList.toggle('on'); if (edgeGroup) edgeGroup.visible = on; dirty = true; };
+
+// ---- sheet metal: thickness, flat pattern, blank size, mass ----
+const MATS = [['Thép (7.85 g/cm³)', 7.85], ['Inox (7.93 g/cm³)', 7.93], ['Nhôm (2.70 g/cm³)', 2.70], ['Đồng (8.96 g/cm³)', 8.96], ['Đồng thau (8.50 g/cm³)', 8.50]];
+let matIdx = 0; try { matIdx = +(localStorage.getItem('xem3d-mat') || 0) || 0; } catch (e) {}
+let sheetRes = null;
+const fmt = (v, d = 1) => v.toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
+function kg(v) { return v >= 1 ? fmt(v, 2) + ' kg' : fmt(v * 1000, 0) + ' g'; }
+function renderSheet() {
+  const r = sheetRes, kv = $('kv'), svg = $('flat');
+  if (r.error) {
+    kv.innerHTML = ''; svg.innerHTML = '';
+    $('snote').textContent = r.error + (r.thickness ? ' (độ dày đo được: ' + fmt(r.thickness, 2) + ' mm)' : '');
+    return;
+  }
+  const rho = MATS[matIdx][1];
+  const partKg = r.volume * rho / 1e6, blankKg = r.L * r.W * r.thickness * rho / 1e6;
+  kv.innerHTML = '<dt>Độ dày phôi</dt><dd class="big2" id="v1"></dd><dt>Phủ bì phôi trải</dt><dd class="big2" id="v2"></dd>' +
+    '<dt>Diện tích phôi trải</dt><dd id="v3"></dd><dt>Vật liệu</dt><dd><select id="mat">' + MATS.map((m, i) => '<option value="' + i + '">' + m[0] + '</option>').join('') + '</select></dd>' +
+    '<dt>Khối lượng phôi trải</dt><dd class="big2" id="v4"></dd><dt>Khối lượng tấm chữ nhật phủ bì</dt><dd id="v5"></dd>';
+  $('v1').textContent = fmt(r.thickness, 2) + ' mm';
+  $('v2').textContent = fmt(r.L) + ' × ' + fmt(r.W) + ' mm';
+  $('v3').textContent = fmt(r.area / 100, 1) + ' cm²';
+  $('v4').textContent = kg(partKg);
+  $('v5').textContent = kg(blankKg);
+  $('mat').value = String(matIdx);
+  $('mat').onchange = (e) => { matIdx = +e.target.value; try { localStorage.setItem('xem3d-mat', matIdx); } catch (x) {} renderSheet(); };
+  $('snote').textContent = 'Ước tính: trải theo thớ trung hòa (hệ số K = 0,5), sai số khoảng vài phần mười mm cho mỗi đường chấn. Khối lượng phôi trải tính theo thể tích chi tiết (đã trừ lỗ).' + (r.solids > 1 ? ' File có ' + r.solids + ' chi tiết, đang tính cho chi tiết lớn nhất.' : '');
+  // draw the flat pattern, rotated to its bounding rectangle
+  const c = Math.cos(r.rect.ang), s = Math.sin(r.rect.ang);
+  const tr = (p) => [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const tris = r.outline.tris.map((t) => t.map(tr));
+  for (const t of tris) for (const p of t) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const w = x1 - x0, h = y1 - y0, pad = Math.max(w, h) * 0.12;
+  svg.setAttribute('viewBox', (x0 - pad) + ' ' + (y0 - pad) + ' ' + (w + 2 * pad) + ' ' + (h + 2 * pad));
+  const d = tris.map((t) => 'M' + t.map((p) => p[0].toFixed(3) + ' ' + p[1].toFixed(3)).join('L') + 'Z').join('');
+  const fs = Math.max(w, h) * 0.045, sw = Math.max(w, h) * 0.004;
+  svg.innerHTML = '<rect x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="' + h + '" fill="none" stroke="#ff6a13" stroke-width="' + sw + '" stroke-dasharray="' + sw * 4 + ' ' + sw * 3 + '"/>' +
+    '<path d="' + d + '" fill="#b8c2cc" stroke="#b8c2cc" stroke-width="' + sw * 0.3 + '"/>' +
+    '<text x="' + (x0 + w / 2) + '" y="' + (y0 - pad * 0.3) + '" text-anchor="middle" style="font-size:' + fs + 'px">' + fmt(w >= h ? r.L : r.W) + '</text>' +
+    '<text x="' + (x1 + pad * 0.3) + '" y="' + (y0 + h / 2) + '" text-anchor="middle" transform="rotate(90 ' + (x1 + pad * 0.3) + ' ' + (y0 + h / 2) + ')" style="font-size:' + fs + 'px">' + fmt(w >= h ? r.W : r.L) + '</text>';
+}
+$('unfold').onclick = async () => {
+  if (!lastMeshes) return;
+  waiting = true; busy('Đang trải phôi…', 0.5); await new Promise((r) => setTimeout(r, 30));
+  try { sheetRes = analyzeSheet(lastMeshes); } catch (e) { console.error(e); sheetRes = { error: 'Không trải được chi tiết này: ' + e.message }; }
+  busy(null); waiting = false;
+  renderSheet(); $('sheet').classList.add('on');
+};
+$('sheetx').onclick = () => $('sheet').classList.remove('on');
 window.openShared = async (name) => {
   try { const r = await fetch('/__shared?t=' + Date.now()); if (!r.ok) throw new Error(r.status); openFile(new File([await r.blob()], name || 'file')); }
   catch (e) { say('Không mở được file được chia sẻ: ' + e.message); }
