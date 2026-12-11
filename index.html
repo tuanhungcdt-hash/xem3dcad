@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Xem 3D CAD</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Xem 3D CAD">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#0f1013">
+<meta name="claude:search" content="Trình xem 3D CAD chạy trên điện thoại và máy tính: mở file STEP, STP, IGS, IGES rồi xoay, phóng to, thu nhỏ mô hình bằng ngón tay. Giao diện tối kiểu phần mềm CAD với khung xem lớn và thanh nút ở dưới. Giống một trình xem STEP online.">
+<style>
+:root{color-scheme:dark;--bg:#17191d;--bar:#0f1013;--ink:#eef0f3;--dim:#9aa1ab;--acc:#ff6a13;--line:#2a2e35}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;display:flex;flex-direction:column;-webkit-tap-highlight-color:transparent}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--bar);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;font-weight:800;margin:0;white-space:nowrap}
+header h1 b{color:var(--acc)}
+#name{color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:right}
+main{position:relative;flex:1;overflow:hidden}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;background:radial-gradient(circle at 50% 40%,#2b3038,#17191d 75%)}
+#empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center}
+#empty .box{max-width:420px}
+#empty h2{font-size:34px;line-height:1.1;font-weight:800;margin:0 0 12px}
+#empty p{color:var(--dim);margin:0 0 22px}
+.big{font:inherit;font-weight:600;font-size:18px;background:var(--acc);color:#fff;border:0;border-radius:14px;padding:16px 28px;min-height:56px;cursor:pointer}
+.fmt{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:22px}
+.fmt span{border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px;color:var(--dim)}
+.fmt span.ok{color:var(--ink);border-color:#3b414b}
+#cube{width:140px;height:140px;margin:0 auto 18px;display:block}
+#busy{position:absolute;inset:0;display:none;place-items:center;background:rgba(15,16,19,.72);padding:24px;text-align:center}
+#busy.on{display:grid}
+#busy .bar{width:240px;height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:14px auto 0}
+#busy .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#msg{position:absolute;left:12px;right:12px;bottom:12px;display:none;background:#2a1a12;border:1px solid #6b3512;color:#ffd9c2;padding:14px 16px;border-radius:12px;font-size:15px}
+#msg.on{display:block}
+#msg button{float:right;background:none;border:0;color:inherit;font-size:22px;line-height:1;padding:0 0 0 12px;cursor:pointer}
+#info{position:absolute;left:12px;top:10px;font-size:13px;color:var(--dim);pointer-events:none}
+nav{display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--bar);border-top:1px solid var(--line);overflow-x:auto}
+nav button{flex:1 1 0;font:inherit;font-size:12px;white-space:nowrap;color:var(--ink);background:none;border:0;border-radius:10px;min-height:52px;padding:4px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button:active,nav button.on{background:#23262c;color:var(--acc)}
+nav button:disabled{opacity:.35}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=file]{display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1>Xem <b>3D</b> CAD</h1><div id="name"></div></header>
+<main>
+  <canvas id="view"></canvas>
+  <div id="info"></div>
+  <div id="empty"><div class="box">
+    <svg id="cube" viewBox="0 0 140 140"><g stroke="#ff6a13" stroke-width="3" fill="none" stroke-linejoin="round"><path d="M70 18 118 44v52L70 122 22 96V44z" fill="#23262c"/><path d="M22 44l48 26 48-26M70 70v52"/></g><path d="M70 18 118 44 70 70 22 44z" fill="#ff6a13" opacity=".25"/></svg>
+    <h2>Mở file CAD để xem</h2>
+    <p>Chọn file trong máy, rồi dùng 1 ngón để xoay, 2 ngón để phóng to, thu nhỏ và kéo.</p>
+    <button class="big" id="open1">Chọn file</button>
+    <div class="fmt"><span class="ok">.step</span><span class="ok">.stp</span><span class="ok">.igs</span><span class="ok">.iges</span><span class="ok">.brep</span><span>.x_t (chưa hỗ trợ)</span></div>
+  </div></div>
+  <div id="busy"><div><div id="busyt">Đang tải bộ đọc CAD…</div><div class="bar"><i id="prog"></i></div></div></div>
+  <div id="msg"><button id="msgx" aria-label="Đóng">×</button><span id="msgt"></span></div>
+</main>
+<nav>
+  <button id="open2"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Mở</button>
+  <button id="fit" disabled><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Căn giữa</button>
+  <button id="iso" disabled><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>3D</button>
+  <button id="front" disabled><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14"/></svg>Trước</button>
+  <button id="top" disabled><svg viewBox="0 0 24 24"><path d="M3 9l9-5 9 5-9 5z"/></svg>Trên</button>
+  <button id="side" disabled><svg viewBox="0 0 24 24"><path d="M6 4l12 4v12L6 16z"/></svg>Bên</button>
+  <button id="edges" class="on" disabled><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 4l16 16"/></svg>Viền</button>
+</nav>
+<input type="file" id="file">
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js';
+{
+const $ = (id) => document.getElementById(id);
+const canvas = $('view'), main = canvas.parentElement;
+let renderer = null;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); }
+catch (e) { setTimeout(() => say('Trình duyệt này không bật được đồ họa 3D (WebGL). Hãy mở bằng Chrome hoặc Safari bản mới.'), 0); }
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 1e7);
+camera.position.set(1, 1, 1);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+camera.add(sun); sun.position.set(0.5, 1, 0.8); scene.add(camera);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.12;
+controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+let model = null, edgeGroup = null, radius = 1, center = new THREE.Vector3();
+let dirty = true;
+controls.addEventListener('change', () => { dirty = true; });
+
+function resize() {
+  const w = main.clientWidth, h = main.clientHeight;
+  if (renderer) renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); dirty = true;
+}
+const ro = new ResizeObserver(resize); ro.observe(main); resize();
+(function loop() { requestAnimationFrame(loop); if ((controls.update() || dirty) && renderer) { renderer.render(scene, camera); dirty = false; } })();
+
+let waiting = false;
+const busy = (t, p) => { if (t !== null && !waiting) return; $('busy').classList.toggle('on', t !== null); if (t !== null) $('busyt').textContent = t; $('prog').style.width = (p == null ? 0 : p * 100) + '%'; };
+const say = (t) => { $('msgt').textContent = t; $('msg').classList.add('on'); };
+$('msgx').onclick = () => $('msg').classList.remove('on');
+
+// ---- CAD engine (OpenCascade WASM) ----
+let engine = null;
+async function fetchWasm() {
+  const res = await fetch('https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm');
+  if (!res.ok) throw new Error('wasm ' + res.status);
+  const total = +res.headers.get('content-length') || 7604031;
+  const rd = res.body.getReader(); const parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; busy('Đang tải bộ đọc CAD… ' + (got / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB', Math.min(got / total, 1)); }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out.buffer;
+}
+function startWorker(wasm) {
+  return new Promise((ok, bad) => {
+    let w; try { w = new Worker('worker.js'); } catch (e) { bad(e); return; }
+    const t = setTimeout(() => bad(new Error('timeout')), 60000);
+    w.onerror = (e) => { clearTimeout(t); bad(e); };
+    w.onmessage = (e) => {
+      if (e.data.type === 'ready') { clearTimeout(t); w.onerror = null;
+        ok({ read: (format, buffer) => new Promise((res, rej) => {
+          w.onmessage = (ev) => { const d = ev.data; if (d.type === 'stage') busy('Đang dựng hình 3D…', 0.9); else if (d.type === 'result') res(d.meshes); else rej(new Error(d.msg)); };
+          w.onerror = (ev) => rej(new Error(ev.message || 'worker'));
+          w.postMessage({ type: 'read', format, buffer }, [buffer]);
+        }) });
+      } else if (e.data.type === 'error') { clearTimeout(t); bad(new Error(e.data.msg)); }
+    };
+    w.postMessage({ type: 'init', wasm: wasm.slice(0) });
+  });
+}
+function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }); }
+async function startMain(wasm) {
+  await loadScript('https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.js');
+  const occt = await window.occtimportjs({ wasmBinary: wasm });
+  const p = { linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.001, angularDeflection: 0.5 };
+  return { read: async (format, buffer) => {
+    busy('Đang dựng hình 3D…', 0.9); await new Promise((r) => setTimeout(r, 30));
+    const buf = new Uint8Array(buffer);
+    const r = format === 'iges' ? occt.ReadIgesFile(buf, p) : format === 'brep' ? occt.ReadBrepFile(buf, p) : occt.ReadStepFile(buf, p);
+    if (!r || !r.success) throw new Error('parse');
+    return r.meshes.map((m) => ({ name: m.name, color: m.color || null, pos: new Float32Array(m.attributes.position.array), nor: m.attributes.normal ? new Float32Array(m.attributes.normal.array) : null, idx: new Uint32Array(m.index.array), faces: m.brep_faces || [] }));
+  } };
+}
+let enginePromise = null;
+function getEngine() {
+  if (!enginePromise) enginePromise = (async () => {
+    const wasm = await fetchWasm();
+    busy('Đang khởi động bộ đọc CAD…', 1);
+    try { return await startWorker(wasm); } catch (e) { console.warn('worker failed, using main thread', e); return await startMain(wasm); }
+  })().catch((e) => { enginePromise = null; throw e; });
+  return enginePromise;
+}
+
+// ---- file handling ----
+function detect(name, bytes) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (ext === 'step' || ext === 'stp' || ext === 'p21') return 'step';
+  if (ext === 'igs' || ext === 'iges') return 'iges';
+  if (ext === 'brep' || ext === 'brp') return 'brep';
+  if (['x_t', 'x_b', 'xmt_txt', 'xmt_bin'].includes(ext)) return 'parasolid';
+  const head = new TextDecoder().decode(bytes.slice(0, 400));
+  if (head.includes('ISO-10303-21')) return 'step';
+  if (/^.{72}S\s*\d/m.test(head)) return 'iges';
+  if (head.includes('**ABCDEFGHIJKLMNOPQRSTUVWXYZ') || head.includes('PS_ENV') || /^\*\*\s*PARASOLID/m.test(head)) return 'parasolid';
+  return null;
+}
+async function openFile(f) {
+  if (!f) return;
+  $('msg').classList.remove('on');
+  const buffer = await f.arrayBuffer();
+  const fmt = detect(f.name, new Uint8Array(buffer));
+  if (fmt === 'parasolid') { say('File .x_t (Parasolid) chưa xem được trong app này: định dạng này thuộc bản quyền của Siemens, bộ đọc mã nguồn mở không đọc được. Cách nhanh: mở file trong SolidWorks / NX / Solid Edge rồi "Save As" sang .STEP, sau đó mở file STEP ở đây.'); return; }
+  if (!fmt) { say('Không nhận ra định dạng file "' + f.name + '". App đọc được .step, .stp, .igs, .iges, .brep.'); return; }
+  try {
+    waiting = true;
+    if (!engine) busy('Đang tải bộ đọc CAD…', 0);
+    const eng = await getEngine(); engine = eng;
+    busy('Đang đọc file ' + f.name + '…', 0.6);
+    const t0 = performance.now();
+    const meshes = await eng.read(fmt, buffer);
+    show(meshes, f.name, performance.now() - t0);
+  } catch (e) {
+    console.error(e);
+    say(e.message === 'parse' ? 'Không đọc được file "' + f.name + '". File có thể bị lỗi hoặc không phải file ' + fmt.toUpperCase() + ' hợp lệ.' : 'Có lỗi khi mở file: ' + e.message + '. Hãy thử lại, hoặc thử file nhỏ hơn.');
+  } finally { busy(null); waiting = false; }
+}
+$('file').onchange = (e) => { openFile(e.target.files[0]); e.target.value = ''; };
+$('open1').onclick = $('open2').onclick = () => $('file').click();
+main.addEventListener('dragover', (e) => e.preventDefault());
+main.addEventListener('drop', (e) => { e.preventDefault(); openFile(e.dataTransfer.files[0]); });
+
+// ---- build scene ----
+const baseColor = new THREE.Color(0xb8c2cc);
+const matCache = new Map();
+function mat(c) {
+  const key = c ? c.join(',') : 'd';
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color: c ? new THREE.Color(c[0], c[1], c[2]) : baseColor, metalness: 0.15, roughness: 0.55, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  return matCache.get(key);
+}
+function dispose(o) { o.traverse((c) => { if (c.geometry) c.geometry.dispose(); }); }
+function show(meshes, name, ms) {
+  if (model) { scene.remove(model); dispose(model); }
+  if (edgeGroup) { scene.remove(edgeGroup); dispose(edgeGroup); }
+  model = new THREE.Group(); edgeGroup = new THREE.Group();
+  let tris = 0;
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x111316 });
+  for (const m of meshes) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+    if (m.nor && m.nor.length === m.pos.length) g.setAttribute('normal', new THREE.BufferAttribute(m.nor, 3));
+    g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+    if (!g.attributes.normal) g.computeVertexNormals();
+    tris += m.idx.length / 3;
+    let material = mat(m.color);
+    const colored = m.faces.filter((f) => f.color);
+    if (colored.length) {
+      const mats = [mat(m.color)]; const idxOf = new Map([[mats[0], 0]]);
+      for (const f of m.faces) {
+        const mm = f.color ? mat(f.color) : mats[0];
+        if (!idxOf.has(mm)) { idxOf.set(mm, mats.length); mats.push(mm); }
+        g.addGroup(f.first * 3, (f.last - f.first + 1) * 3, idxOf.get(mm));
+      }
+      material = mats;
+    }
+    model.add(new THREE.Mesh(g, material));
+  }
+  if (tris < 1500000) for (const mesh of model.children) edgeGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 35), edgeMat));
+  scene.add(model); scene.add(edgeGroup);
+  edgeGroup.visible = $('edges').classList.contains('on');
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  box.getCenter(center); radius = Math.max(size.length() / 2, 1e-3);
+  camera.near = radius / 1000; camera.far = radius * 1000; camera.updateProjectionMatrix();
+  controls.minDistance = radius / 200; controls.maxDistance = radius * 50;
+  view([1, 0.8, 1.2]);
+  $('empty').style.display = 'none';
+  $('name').textContent = name;
+  const f = (v) => v >= 100 ? v.toFixed(0) : v.toFixed(1);
+  $('info').textContent = 'Kích thước ' + f(size.x) + ' × ' + f(size.y) + ' × ' + f(size.z) + ' mm · ' + meshes.length + ' chi tiết';
+  for (const id of ['fit', 'iso', 'front', 'top', 'side', 'edges']) $(id).disabled = false;
+  if (!meshes.length) say('File mở được nhưng không có khối 3D nào để hiển thị.');
+  dirty = true;
+}
+function view(dir) {
+  const d = new THREE.Vector3(...dir).normalize();
+  const half = THREE.MathUtils.degToRad(camera.fov / 2);
+  const dist = radius / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect))) * 1.02;
+  controls.target.copy(center);
+  camera.position.copy(center).addScaledVector(d, dist);
+  camera.lookAt(center); controls.update(); dirty = true;
+}
+$('fit').onclick = () => { const d = camera.position.clone().sub(controls.target); view([d.x, d.y, d.z]); };
+$('iso').onclick = () => view([1, 0.8, 1.2]);
+$('front').onclick = () => view([0, 0, 1]);
+$('top').onclick = () => view([0, 1, 0.0001]);
+$('side').onclick = () => view([1, 0, 0]);
+$('edges').onclick = () => { const on = $('edges').classList.toggle('on'); if (edgeGroup) edgeGroup.visible = on; dirty = true; };
+window.openShared = async (name) => {
+  try { const r = await fetch('/__shared?t=' + Date.now()); if (!r.ok) throw new Error(r.status); openFile(new File([await r.blob()], name || 'file')); }
+  catch (e) { say('Không mở được file được chia sẻ: ' + e.message); }
+};
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+// warm up the CAD engine in the background so the first file opens faster
+setTimeout(() => getEngine().then(() => busy(null)).catch(() => busy(null)), 400);
+}
+</script>
+</body>
+</html>
