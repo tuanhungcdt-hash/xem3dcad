@@ -326,7 +326,7 @@ function renderSheet() {
   $('v5').textContent = kg(blankKg);
   $('mat').value = String(matIdx);
   $('mat').onchange = (e) => setMat(+e.target.value);
-  $('snote').textContent = 'Ước tính: trải theo thớ trung hòa (hệ số K = 0,5), sai số khoảng vài phần mười mm cho mỗi đường chấn. Khối lượng phôi trải tính theo thể tích chi tiết (đã trừ lỗ).' + (r.solids > 1 ? ' File có ' + r.solids + ' chi tiết, đang tính cho chi tiết lớn nhất.' : '');
+  $('snote').textContent = 'Ước tính: trải theo thớ trung hòa (hệ số K = 0,5), dùng được cho cả góc chấn bo tròn và góc chấn sắc (R = 0). Sai số khoảng vài phần mười mm mỗi đường chấn; xưởng dùng hệ số K khác thì kích thước thực tế lệch nhẹ. Khối lượng phôi trải tính theo thể tích chi tiết (đã trừ lỗ).' + (r.solids > 1 ? ' File có ' + r.solids + ' chi tiết, đang tính cho chi tiết lớn nhất.' : '');
   // draw the flat pattern, rotated to its bounding rectangle
   const c = Math.cos(r.rect.ang), s = Math.sin(r.rect.ang);
   const tr = (p) => [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
