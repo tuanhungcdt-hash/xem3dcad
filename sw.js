@@ -1,4 +1,4 @@
-const CACHE = 'xem3dcad-v6';
+const CACHE = 'xem3dcad-v7';
 const FILES = ['./', './index.html', './worker.js', './sheet.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js', 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js', 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.js', 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });

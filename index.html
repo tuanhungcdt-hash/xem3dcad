@@ -62,6 +62,9 @@ input[type=file]{display:none}
 .parts th,.parts td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .parts th{color:var(--dim);font-weight:500}
 .parts td:first-child,.parts th:first-child{text-align:left;white-space:normal;word-break:break-word}
+.parts td{vertical-align:top}.parts .pn{margin-bottom:4px}
+.parts select{font:inherit;font-size:14px;width:100%;max-width:170px;background:#23262c;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:4px 6px;min-height:36px}
+.parts select.own{color:var(--acc);border-color:var(--acc)}
 .note{color:var(--dim);font-size:13px;padding:0 16px 16px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -361,38 +364,66 @@ function meshVolume(m) {
   }
   return Math.abs(v);
 }
+const shortMat = (i) => MATS[i][0].split(' (')[0];
+const guessMat = (name) => /inox|\bsus|sus\d|\b30[14]\b|\b316\b/i.test(name) ? 1 : -1; // stainless parts by name
+const pmKey = () => 'xem3d-pm:' + $('name').textContent;
 function computeMass() {
   if (massRes || !lastMeshes) return massRes;
-  const groups = new Map(); let total = 0;
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(pmKey()) || '{}'); } catch (e) {}
+  const groups = new Map();
   lastMeshes.forEach((m, i) => {
-    const v = meshVolume(m); total += v;
+    const v = meshVolume(m);
     const key = (m.name || 'Chi tiết') + '|' + v.toPrecision(5);
-    const g = groups.get(key) || { name: m.name || 'Chi tiết ' + (i + 1), vol: v, n: 0 };
-    g.n++; groups.set(key, g);
+    let g = groups.get(key);
+    if (!g) {
+      const name = m.name || 'Chi tiết ' + (i + 1);
+      g = { key, name, vol: v, n: 0, mat: key in saved ? saved[key] : guessMat(name) };
+      if (!(g.mat >= -1 && g.mat < MATS.length)) g.mat = -1;
+      groups.set(key, g);
+    }
+    g.n++;
   });
-  massRes = { total, parts: [...groups.values()].sort((a, b) => b.vol * b.n - a.vol * a.n), count: lastMeshes.length };
+  const parts = [...groups.values()].sort((a, b) => b.vol * b.n - a.vol * a.n);
+  massRes = { parts, count: lastMeshes.length, total: parts.reduce((s, p) => s + p.vol * p.n, 0) };
   return massRes;
+}
+const partRho = (p) => MATS[p.mat >= 0 ? p.mat : matIdx][1];
+function massKg(r) { return r.parts.reduce((s, p) => s + p.vol * p.n * partRho(p), 0) / 1e6; }
+function savePartMats() {
+  const o = {}; for (const p of massRes.parts) if (p.mat >= 0) o[p.key] = p.mat;
+  try { localStorage.setItem(pmKey(), JSON.stringify(o)); } catch (e) {}
 }
 function updateInfoMass() {
   if (!lastMeshes || !lastMeshes.length) return;
-  const r = computeMass();
-  $('info').textContent = infoBase + ' · ' + kg(r.total * MATS[matIdx][1] / 1e6) + ' (' + MATS[matIdx][0].split(' (')[0].toLowerCase() + ')';
+  const r = computeMass(), mixed = r.parts.some((p) => p.mat >= 0 && p.mat !== matIdx);
+  $('info').textContent = infoBase + ' · ' + kg(massKg(r)) + ' (' + (mixed ? 'nhiều vật liệu' : shortMat(matIdx).toLowerCase()) + ')';
 }
 function renderMass() {
-  const r = computeMass(), rho = MATS[matIdx][1];
-  $('mkv').innerHTML = '<dt>Vật liệu</dt><dd>' + matSelect('mat2') + '</dd><dt>Khối lượng sản phẩm</dt><dd class="big2" id="w1"></dd><dt>Thể tích</dt><dd id="w2"></dd><dt>Số chi tiết</dt><dd id="w3"></dd>';
-  $('w1').textContent = kg(r.total * rho / 1e6);
+  const r = computeMass(), multi = r.count > 1;
+  $('mkv').innerHTML = '<dt>' + (multi ? 'Vật liệu chung' : 'Vật liệu') + '</dt><dd>' + matSelect('mat2') + '</dd><dt>Khối lượng sản phẩm</dt><dd class="big2" id="w1"></dd><dt>Thể tích</dt><dd id="w2"></dd><dt>Số chi tiết</dt><dd id="w3"></dd>';
+  $('w1').textContent = kg(massKg(r));
   $('w2').textContent = fmt(r.total / 1000, 2) + ' cm³';
   $('w3').textContent = String(r.count);
   $('mat2').value = String(matIdx);
   $('mat2').onchange = (e) => setMat(+e.target.value);
   const tb = $('mparts'); tb.innerHTML = '';
-  if (r.count > 1) {
+  if (multi) {
     const shown = r.parts.slice(0, 200);
-    tb.innerHTML = '<tr><th>Chi tiết</th><th>SL</th><th>1 cái</th><th>Tổng</th></tr>' + shown.map(() => '<tr><td></td><td></td><td></td><td></td></tr>').join('');
-    shown.forEach((p, i) => { const c = tb.rows[i + 1].cells; c[0].textContent = p.name; c[1].textContent = p.n; c[2].textContent = kg(p.vol * rho / 1e6); c[3].textContent = kg(p.vol * p.n * rho / 1e6); });
+    const opts = '<option value="-1"></option>' + MATS.map((m, i) => '<option value="' + i + '">' + shortMat(i) + '</option>').join('');
+    tb.innerHTML = '<tr><th>Chi tiết / vật liệu</th><th>SL</th><th>1 cái</th><th>Tổng</th></tr>' + shown.map(() => '<tr><td><div class="pn"></div><select class="pm">' + opts + '</select></td><td></td><td></td><td></td></tr>').join('');
+    shown.forEach((p, i) => {
+      const c = tb.rows[i + 1].cells, sel = c[0].querySelector('select');
+      c[0].firstChild.textContent = p.name;
+      sel.options[0].textContent = 'Chung (' + shortMat(matIdx).toLowerCase() + ')';
+      sel.value = String(p.mat);
+      sel.classList.toggle('own', p.mat >= 0);
+      sel.onchange = () => { p.mat = +sel.value; savePartMats(); updateInfoMass(); renderMass(); };
+      c[1].textContent = p.n; c[2].textContent = kg(p.vol * partRho(p) / 1e6); c[3].textContent = kg(p.vol * p.n * partRho(p) / 1e6);
+    });
   }
-  $('mnote').textContent = 'Khối lượng thực của sản phẩm = thể tích mô hình 3D × khối lượng riêng vật liệu (đã trừ lỗ, rãnh). Sai số thường dưới 1%. Nếu sản phẩm gồm nhiều vật liệu khác nhau thì con số này coi như cả sản phẩm cùng một vật liệu.' + (r.parts.length > 200 ? ' Bảng chỉ hiện 200 dòng nặng nhất.' : '');
+  $('mnote').textContent = 'Khối lượng = thể tích mô hình 3D × khối lượng riêng (đã trừ lỗ, rãnh), sai số thường dưới 1%.' +
+    (multi ? ' Mỗi chi tiết chọn được vật liệu riêng; để "Chung" thì theo vật liệu chung ở trên. Chi tiết có tên chứa "inox"/"SUS" được tự chọn Inox. Lựa chọn được nhớ cho lần mở file sau.' : '') +
+    (r.parts.length > 200 ? ' Bảng chỉ hiện 200 dòng nặng nhất.' : '');
 }
 $('weigh').onclick = () => { if (!lastMeshes) return; renderMass(); $('sheet').classList.remove('on'); $('mass').classList.add('on'); };
 $('massx').onclick = () => $('mass').classList.remove('on');
